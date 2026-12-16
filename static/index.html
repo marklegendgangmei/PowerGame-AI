@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PowerGame AI</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="app">
+
+    <aside class="sidebar" id="sidebar">
+
+        <div class="brand">
+            <div class="brand-mark">P</div>
+            <div class="brand-name">POWERGAME <span>AI</span></div>
+        </div>
+
+        <button class="new-chat" id="newChatBtn">
+            <span>＋</span> New chat
+        </button>
+
+        <div class="history-heading">YOUR CONVERSATIONS</div>
+
+        <div class="chat-list" id="chatList"></div>
+
+        <div class="sidebar-footer">
+            <div class="model-indicator"></div>
+            <div>
+                <div class="model-name">Local AI</div>
+                <div class="model-status">Ollama connected through app</div>
+            </div>
+        </div>
+
+    </aside>
+
+    <main class="main">
+
+        <header class="topbar">
+            <button class="mobile-menu" id="mobileMenu">☰</button>
+            <div class="topbar-title">New conversation</div>
+            <div class="topbar-right">POWERGAME AI</div>
+        </header>
+
+        <section class="conversation" id="conversation">
+
+            <div class="welcome" id="welcome">
+                <div class="welcome-logo">P</div>
+                <h1>What are we thinking today?</h1>
+                <p>Your personal AI workspace.</p>
+
+                <div class="suggestions">
+                    <button class="suggestion" data-prompt="Explain the balance of power in international relations.">
+                        <strong>Geopolitical analysis</strong>
+                        <span>Explore global power dynamics</span>
+                    </button>
+
+                    <button class="suggestion" data-prompt="Help me develop a video script.">
+                        <strong>Scriptwriting</strong>
+                        <span>Develop ideas into a script</span>
+                    </button>
+
+                    <button class="suggestion" data-prompt="Explain how artificial intelligence works.">
+                        <strong>Learn something</strong>
+                        <span>Explore a new subject</span>
+                    </button>
+
+                    <button class="suggestion" data-prompt="Help me organize my ideas and research.">
+                        <strong>Organize ideas</strong>
+                        <span>Structure thoughts and research</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="messages" id="messages"></div>
+
+        </section>
+
+        <footer class="composer-area">
+
+            <div class="composer">
+
+                <textarea
+                    id="messageInput"
+                    placeholder="Message PowerGame AI..."
+                    rows="1"
+                ></textarea>
+
+                <button id="sendBtn" class="send-btn" title="Send message">
+                    ↑
+                </button>
+
+            </div>
+
+            <div class="disclaimer">
+                PowerGame AI can make mistakes. Verify important information.
+            </div>
+
+        </footer>
+
+    </main>
+
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
