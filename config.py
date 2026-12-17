@@ -34,7 +34,7 @@ DEFAULT_MODEL = os.environ.get(
 
 # Conservative configured context budget for research examination.
 # This is not an automatic measurement of the model's actual context size.
-MODEL_CONTEXT_WINDOW = int(os.environ.get("MODEL_CONTEXT_WINDOW", "8192"))
+MODEL_CONTEXT_WINDOW = int(os.environ.get("MODEL_CONTEXT_WINDOW", "4096"))
 
 
 # ============================================================
@@ -62,17 +62,21 @@ MAX_SEARXNG_RESPONSE_SIZE = int(
 # EVIDENCE EXAMINATION CONFIGURATION
 # ============================================================
 
-RESEARCH_WINDOW_CHARS = int(os.environ.get("RESEARCH_WINDOW_CHARS", "1800"))
-RESEARCH_WINDOW_OVERLAP = int(os.environ.get("RESEARCH_WINDOW_OVERLAP", "500"))
+RESEARCH_WINDOW_CHARS = int(os.environ.get("RESEARCH_WINDOW_CHARS", "1400"))
+RESEARCH_WINDOW_OVERLAP = int(os.environ.get("RESEARCH_WINDOW_OVERLAP", "250"))
 RESEARCH_BATCH_CONTEXT_FRACTION = float(
-    os.environ.get("RESEARCH_BATCH_CONTEXT_FRACTION", "0.70")
+    os.environ.get("RESEARCH_BATCH_CONTEXT_FRACTION", "0.75")
 )
 RESEARCH_RESPONSE_RESERVE = int(
-    os.environ.get("RESEARCH_RESPONSE_RESERVE", "1200")
+    os.environ.get("RESEARCH_RESPONSE_RESERVE", "700")
 )
 MAX_RESEARCH_DOCUMENTS = min(
     MAX_WEB_SEARCH_RESULTS,
-    max(1, int(os.environ.get("MAX_RESEARCH_DOCUMENTS", "10")))
+    max(1, int(os.environ.get("MAX_RESEARCH_DOCUMENTS", "3")))
+)
+MAX_RESEARCH_WINDOWS_PER_DOCUMENT = max(
+    1,
+    int(os.environ.get("MAX_RESEARCH_WINDOWS_PER_DOCUMENT", "4"))
 )
 
 if MODEL_CONTEXT_WINDOW < 2048:
