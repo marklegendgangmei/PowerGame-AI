@@ -33,6 +33,25 @@ STANDALONE_GREETINGS = {
     "how are you?",
 }
 
+# Current-status questions are unambiguously research requests.
+# Route them directly instead of spending an additional Ollama call
+# on intent classification.
+CURRENT_FACTUAL_PATTERNS = (
+    r"\bwho\s+is\s+the\b",
+    r"\bwho(?:'s|\s+is)\s+(?:the\s+)?(?:president|prime minister|chief minister|governor|ceo)\b",
+    r"\b(current|currently|today|latest|recent|now|this week|this month|as of|incumbent|officeholder)\b",
+    r"\bwhat\s+is\s+the\s+current\b",
+    r"\bwhat(?:'s|\s+is)\s+happening\s+(?:today|now)\b",
+)
+
+
+def _is_current_factual_request(message):
+    normalized = _normalise_message(message)
+    return any(
+        re.search(pattern, normalized, flags=re.IGNORECASE)
+        for pattern in CURRENT_FACTUAL_PATTERNS
+    )
+
 
 def _normalise_message(message):
     text = str(message or "").strip().lower()
@@ -265,6 +284,12 @@ def classify_intent(
         return _conversation_result(
             "CONVERSATIONAL",
             "DETERMINISTIC",
+        )
+
+    if _is_current_factual_request(message):
+        return _conversation_result(
+            "FACTUAL_RESEARCH",
+            "DETERMINISTIC_CURRENT_FACT",
         )
 
     history = _safe_history(recent_history)
