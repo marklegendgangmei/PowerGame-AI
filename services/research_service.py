@@ -848,6 +848,13 @@ def _process_documents(question, candidates, model, request_id, method):
             and all(item.get("examination_complete") for item in indexes),
     }
     evidence_text = _format_evidence(records, claims, documents)
+    if not ledger["all_candidate_documents_examined"]:
+        evidence_text += (
+            "\n\nRESEARCH EXAMINATION STATUS: PARTIAL. "
+            "One or more candidate documents or webpage windows could not "
+            "be examined. Do not treat the extracted records as a complete "
+            "examination of all retrieved material."
+        )
     if not records:
         if not ledger["all_candidate_documents_examined"]:
             return _result(
@@ -939,13 +946,28 @@ def research_url(url, question, request_id=None):
                 reason="The supplied webpage was retrieved and examined, but no exact validated quotation supported the question.",
                 ledger=ledger,
             )
+        evidence_text = _format_evidence(records, claims, [document])
+        if not index["examination_complete"]:
+            evidence_text += (
+                "\n\nRESEARCH EXAMINATION STATUS: PARTIAL. "
+                "One or more webpage windows could not be examined. "
+                "Do not treat the extracted records as a complete examination "
+                "of the supplied page."
+            )
+
         return _result(
             "SUCCESS",
-            evidence=_format_evidence(records, claims, [document]),
+            evidence=evidence_text,
             source=records[0]["source_url"],
             title=records[0]["source_title"],
             method="USER_URL_DIRECT_RETRIEVAL",
-            reason="The supplied URL was retrieved directly; no alternate provider was used.",
+            reason=(
+                "The supplied URL was retrieved directly; no alternate "
+                "provider was used."
+                if index["examination_complete"]
+                else "The supplied URL was retrieved directly, but evidence "
+                     "examination was partial."
+            ),
             ledger=ledger,
         )
     except Exception as error:
