@@ -123,10 +123,22 @@ def build_safe_research_failure_result(result):
         ),
     }
 
-    safe_result["reason"] = safe_reasons.get(
+    safe_reason = safe_reasons.get(
         status,
         "The research process did not produce verified evidence."
     )
+
+    # Keep actionable retrieval diagnostics visible. The previous code
+    # replaced every READ FAILED detail with a generic sentence, hiding
+    # whether the publisher returned 403, timed out, or failed extraction.
+    if status == "READ FAILED":
+        detail = str(
+            safe_result.get("reason") or ""
+        ).strip()
+        if detail:
+            safe_reason += " Retrieval detail: " + detail[:600]
+
+    safe_result["reason"] = safe_reason
     safe_result["errors"] = []
 
     return safe_result
