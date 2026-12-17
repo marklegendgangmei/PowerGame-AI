@@ -691,8 +691,8 @@ def _document_examination(question, document, model, request_id, source_id):
         item["window_id"]: {
             "relevant": True,
             "reason": (
-                "Included in full-document examination; relevance filtering "
-                "is disabled to prevent false-negative omissions."
+                "Included in the bounded webpage examination; relevance "
+                "filtering is disabled to prevent false-negative omissions."
             ),
             "status": "ALL_WINDOWS_INCLUDED",
         }
