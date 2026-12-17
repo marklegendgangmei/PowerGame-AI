@@ -44,7 +44,10 @@ from services.ollama_service import (
     ask_ollama,
 )
 
-from services.research_service import research
+from services.research_service import (
+    research,
+    extract_urls,
+)
 
 from services.conversation_gate import (
     classify_intent,
@@ -91,6 +94,42 @@ def log_diagnostic_error(request_id, stage, error):
             "error": str(error),
         },
     )
+
+
+def build_safe_research_failure_result(result):
+    """
+    Preserve the research status while removing internal exception
+    details from the response shown to the user.
+    """
+
+    safe_result = dict(result or {})
+    status = str(
+        safe_result.get("status") or "UNKNOWN"
+    ).strip().upper()
+
+    safe_reasons = {
+        "READ FAILED": (
+            "The supplied webpage could not be retrieved and processed."
+        ),
+        "SEARCH FAILED": (
+            "The research service could not complete the search."
+        ),
+        "NO ADEQUATE EVIDENCE": (
+            "The retrieved material did not contain sufficient "
+            "verified evidence to answer the question."
+        ),
+        "INVALID RESULT": (
+            "The research service returned an invalid result."
+        ),
+    }
+
+    safe_result["reason"] = safe_reasons.get(
+        status,
+        "The research process did not produce verified evidence."
+    )
+    safe_result["errors"] = []
+
+    return safe_result
 
 
 def select_model(data):
@@ -449,11 +488,23 @@ def chat():
 
         current_stage = "conversation_gate"
 
-        classification = classify_request(
-            user_message,
-            history,
-            request_id,
-        )
+        # An explicitly supplied URL takes priority over the
+        # conversation classifier and enters direct URL research.
+        # research() detects the URL and reads that source first.
+        user_urls = extract_urls(user_message)
+
+        if user_urls:
+            classification = {
+                "intent": "FACTUAL_RESEARCH",
+                "route": "RESEARCH",
+                "method": "USER_URL_OVERRIDE",
+            }
+        else:
+            classification = classify_request(
+                user_message,
+                history,
+                request_id,
+            )
 
         intent = classification["intent"]
         route = classification["route"]
@@ -474,6 +525,7 @@ def chat():
                 "route": route,
                 "method": classification_method,
                 "factual_research": factual_research,
+                "user_url_count": len(user_urls),
             },
         )
 
@@ -497,6 +549,7 @@ def chat():
 
         skip_research = (
             factual_research
+            and not user_urls
             and pretrained_authorized
             and explicitly_requests_no_research(
                 user_message
@@ -563,6 +616,12 @@ def chat():
                     "Research pipeline failed."
                 )
 
+                log_diagnostic_error(
+                    request_id,
+                    current_stage,
+                    error,
+                )
+
                 research_result = {
                     "status": "SEARCH FAILED",
                     "evidence": "",
@@ -570,16 +629,15 @@ def chat():
                     "title": "",
                     "method": "",
                     "reason": (
-                        "The research pipeline encountered an "
-                        "unexpected error: "
-                        f"{type(error).__name__}: {error}"
+                        "The research process did not produce "
+                        "verified evidence."
                     ),
                     "status_code": getattr(
                         error,
                         "status_code",
                         None,
                     ),
-                    "errors": [str(error)],
+                    "errors": [],
                 }
 
             safe_diagnostic(
@@ -639,8 +697,12 @@ def chat():
         if deterministic_failure:
             current_stage = "deterministic_research_failure"
 
-            answer = build_research_failure_answer(
+            safe_failure_result = build_safe_research_failure_result(
                 research_result
+            )
+
+            answer = build_research_failure_answer(
+                safe_failure_result
             )
 
             save_message(
@@ -683,7 +745,7 @@ def chat():
                 "research_title": research_result["title"],
                 "research_method": research_result["method"],
                 "research_reason": get_research_failure_reason(
-                    research_result
+                    safe_failure_result
                 ),
                 "research_status_code": research_result["status_code"],
                 "knowledge_mode": "RESEARCH_ONLY",
@@ -887,7 +949,10 @@ def chat():
         )
 
         return jsonify({
-            "error": f"Cannot connect to Ollama: {error}",
+            "error": (
+                "Cannot connect to Ollama. Check that the Ollama "
+                "service is running and try again."
+            ),
             "request_id": request_id,
         }), 503
 
@@ -916,6 +981,9 @@ def chat():
         )
 
         return jsonify({
-            "error": f"AI request failed: {error}",
+            "error": (
+                "The AI request could not be completed. "
+                "Check the diagnostic log using the request ID."
+            ),
             "request_id": request_id,
         }), 500
