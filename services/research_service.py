@@ -26,6 +26,7 @@ from config import (
     RESEARCH_BATCH_CONTEXT_FRACTION,
     RESEARCH_RESPONSE_RESERVE,
     MAX_RESEARCH_DOCUMENTS,
+    MAX_RESEARCH_WINDOWS_PER_DOCUMENT,
 )
 from services.web_research_service import (
     SearXNGError,
@@ -675,12 +676,17 @@ def _claim_assessments(records):
 
 
 def _document_examination(question, document, model, request_id, source_id):
-    windows = _split_windows(document["content"])
-    if not windows:
+    all_windows = _split_windows(document["content"])
+    if not all_windows:
         raise ValueError("Retrieved webpage contains no examinable text.")
 
-    # Examine every window. A relevance classifier must not be able to hide
-    # an answer-bearing section through a false-negative classification.
+    # Bound model calls for large webpages. Any omitted tail is explicitly
+    # recorded as partial examination; it is never presented as complete.
+    windows = all_windows[:MAX_RESEARCH_WINDOWS_PER_DOCUMENT]
+    omitted_windows = len(all_windows) - len(windows)
+
+    # Examine every selected window. A relevance classifier must not be able
+    # to hide an answer-bearing section through a false-negative classification.
     classifications = {
         item["window_id"]: {
             "relevant": True,
@@ -719,6 +725,8 @@ def _document_examination(question, document, model, request_id, source_id):
         "source_url": document["url"],
         "source_title": document.get("title") or "",
         "total_characters": len(document["content"]),
+        "total_windows": len(all_windows),
+        "examined_windows": len(windows),
         "windows": [{
             "window_id": item["window_id"],
             "start": item["start"],
@@ -734,11 +742,23 @@ def _document_examination(question, document, model, request_id, source_id):
             "reason": classifications[item["window_id"]]["reason"],
         } for item in windows],
         "evidence_record_ids": [item["record_id"] for item in records],
-        "unexamined_sections": [
-            f"Evidence extraction failed for {window_id}"
-            for window_id in failed_window_ids
-        ],
-        "examination_complete": not failed_window_ids,
+        "unexamined_sections": (
+            [
+                f"Evidence extraction failed for {window_id}"
+                for window_id in failed_window_ids
+            ]
+            + (
+                [
+                    f"{omitted_windows} additional webpage window(s) "
+                    "were not examined because the per-document limit was reached."
+                ]
+                if omitted_windows
+                else []
+            )
+        ),
+        "examination_complete": (
+            not failed_window_ids and omitted_windows == 0
+        ),
     }
     return records, index
 
