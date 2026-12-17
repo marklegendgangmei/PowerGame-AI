@@ -32,6 +32,14 @@ MAX_REDIRECTS = 5
 WEB_REQUEST_TIMEOUT = 25
 MAX_SEARXNG_RESPONSE_SIZE = 2_000_000
 
+# Use a normal desktop-browser identity. Some publishers reject generic
+# application user agents before returning the article HTML.
+BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/159.0.0.0 Safari/537.36"
+)
+
 SUPPORTED_CONTENT_TYPES = (
     "text/html",
     "application/xhtml+xml",
@@ -312,108 +320,151 @@ def extract_webpage_text(raw_content, content_type):
     return extracted_text
 
 
-def read_webpage_content(url):
+def _page_url_candidates(url):
     """
-    Safely retrieve and extract the actual contents of a webpage.
+    Return same-publisher URL variants only.
 
-    Search snippets are never treated as webpage evidence.
+    CNN's edition host sometimes redirects or blocks automated requests while
+    its www host serves the same canonical article path. This is not a
+    third-party content substitution.
     """
+    candidates = [url]
+    parsed = urllib.parse.urlsplit(url)
+    hostname = (parsed.hostname or "").lower()
 
+    if hostname in {"edition.cnn.com", "www.cnn.com"}:
+        alternate_host = (
+            "www.cnn.com"
+            if hostname == "edition.cnn.com"
+            else "edition.cnn.com"
+        )
+        netloc = alternate_host
+        if parsed.port:
+            netloc = f"{alternate_host}:{parsed.port}"
+        alternate = urllib.parse.urlunsplit((
+            parsed.scheme,
+            netloc,
+            parsed.path,
+            parsed.query,
+            ""
+        ))
+        if alternate not in candidates:
+            candidates.append(alternate)
+
+    return candidates
+
+
+def _fetch_page_response(url):
+    """Fetch one URL using browser-like request headers and safe redirects."""
     validate_public_url(url)
 
-    opener = urllib.request.build_opener(
-        SafeRedirectHandler()
-    )
-
+    opener = urllib.request.build_opener(SafeRedirectHandler())
     page_request = urllib.request.Request(
         url,
         headers={
-            "User-Agent": USER_AGENT,
+            "User-Agent": BROWSER_USER_AGENT,
             "Accept": (
                 "text/html,application/xhtml+xml,"
-                "text/plain;q=0.9,*/*;q=0.1"
+                "application/xml;q=0.9,image/avif,image/webp,"
+                "*/*;q=0.8"
             ),
             "Accept-Encoding": "identity",
-            "Accept-Language": "en-US,en;q=0.9"
+            "Accept-Language": "en-US,en;q=0.9",
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache",
+            "Sec-Fetch-Dest": "document",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Site": "none",
+            "Upgrade-Insecure-Requests": "1",
         }
     )
 
-    try:
+    with opener.open(
+        page_request,
+        timeout=WEB_REQUEST_TIMEOUT
+    ) as response:
+        final_url = response.geturl()
+        validate_public_url(final_url)
+        content_type = response.headers.get(
+            "Content-Type",
+            ""
+        ).lower()
 
-        with opener.open(
-            page_request,
-            timeout=WEB_REQUEST_TIMEOUT
-        ) as response:
-
-            final_url = response.geturl()
-
-            validate_public_url(final_url)
-
-            content_type = response.headers.get(
-                "Content-Type",
-                ""
-            ).lower()
-
-            if not any(
-                item in content_type
-                for item in SUPPORTED_CONTENT_TYPES
-            ):
-                raise ValueError(
-                    "URL does not contain a supported "
-                    "readable webpage."
-                )
-
-            raw_content = response.read(
-                MAX_PAGE_SIZE + 1
+        if not any(
+            item in content_type
+            for item in SUPPORTED_CONTENT_TYPES
+        ):
+            raise ValueError(
+                "Publisher returned an unsupported content type: "
+                + (content_type or "missing Content-Type")
             )
 
-    except urllib.error.HTTPError as error:
-
-        raise ValueError(
-            f"Webpage request failed: HTTP {error.code} "
-            f"{error.reason}"
-        ) from error
-
-    except urllib.error.URLError as error:
-
-        raise ValueError(
-            f"Could not access webpage: {error.reason}"
-        ) from error
+        raw_content = response.read(MAX_PAGE_SIZE + 1)
 
     if len(raw_content) > MAX_PAGE_SIZE:
         raise ValueError(
             "Webpage exceeds the configured reading limit."
         )
 
-    extracted_text = extract_webpage_text(
-        raw_content,
-        content_type
-    )
+    return final_url, content_type, raw_content
 
-    title = ""
 
-    try:
+def read_webpage_content(url):
+    """
+    Retrieve and extract the supplied webpage.
 
-        metadata = trafilatura.extract_metadata(
-            raw_content.decode(
-                "utf-8",
-                errors="replace"
+    Retries same-publisher CNN host variants when the edition hostname
+    rejects the initial request. It never substitutes search snippets or
+    another publisher's reporting for the supplied page.
+    """
+    failures = []
+
+    for candidate_url in _page_url_candidates(url):
+        try:
+            final_url, content_type, raw_content = _fetch_page_response(
+                candidate_url
             )
-        )
+            extracted_text = extract_webpage_text(
+                raw_content,
+                content_type
+            )
 
-        if metadata and metadata.title:
-            title = metadata.title.strip()
+            title = ""
+            try:
+                metadata = trafilatura.extract_metadata(
+                    raw_content.decode("utf-8", errors="replace")
+                )
+                if metadata and metadata.title:
+                    title = metadata.title.strip()
+            except Exception:
+                pass
 
-    except Exception:
-        pass
+            return {
+                "title": title,
+                "url": final_url,
+                "content": extracted_text,
+                "content_type": content_type,
+                "characters": len(extracted_text),
+                "retrieval_attempts": len(failures) + 1,
+            }
 
-    return {
-        "title": title,
-        "url": final_url,
-        "content": extracted_text,
-        "content_type": content_type,
-        "characters": len(extracted_text)
-    }
+        except urllib.error.HTTPError as error:
+            failures.append(
+                f"{candidate_url}: HTTP {error.code} {error.reason}"
+            )
+        except urllib.error.URLError as error:
+            failures.append(
+                f"{candidate_url}: network error: {error.reason}"
+            )
+        except Exception as error:
+            failures.append(
+                f"{candidate_url}: {type(error).__name__}: {error}"
+            )
+
+    raise ValueError(
+        "Unable to retrieve the supplied publisher page. "
+        + " | ".join(failures)
+    )
 
 
 # ============================================================
