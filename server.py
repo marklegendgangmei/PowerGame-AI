@@ -17,6 +17,7 @@ from config import (
     PORT,
     DEFAULT_MODEL,
     LOCAL_TIMEZONE,
+    SEARXNG_URL,
 )
 
 from database import init_db
@@ -59,6 +60,11 @@ def health():
     return jsonify({
         "status": "running",
         "default_model": DEFAULT_MODEL,
+        "searxng": {
+            "configured": bool(SEARXNG_URL),
+            "endpoint": SEARXNG_URL,
+            "api": "POST /search (format=json)",
+        },
         "current_time": time_info["local_time"],
         "local_timestamp": time_info["local_iso"],
         "utc_timestamp": time_info["utc_time"],

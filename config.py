@@ -46,8 +46,16 @@ MAX_PAGE_SIZE = 5_000_000
 MAX_SEARCH_QUERY_CHARS = 1000
 MAX_WEB_SEARCH_RESULTS = 10
 
-SEARXNG_URL = os.environ.get("SEARXNG_URL", "").strip().rstrip("/")
-SEARXNG_TIMEOUT = int(os.environ.get("SEARXNG_TIMEOUT", "15"))
+SEARXNG_URL = os.environ.get(
+    "SEARXNG_URL",
+    "http://127.0.0.1:8080"
+).strip().rstrip("/")
+SEARXNG_TIMEOUT = int(os.environ.get("SEARXNG_TIMEOUT", "20"))
+SEARXNG_CATEGORIES = os.environ.get("SEARXNG_CATEGORIES", "general").strip()
+SEARXNG_LANGUAGE = os.environ.get("SEARXNG_LANGUAGE", "en").strip()
+MAX_SEARXNG_RESPONSE_SIZE = int(
+    os.environ.get("MAX_SEARXNG_RESPONSE_SIZE", "2000000")
+)
 
 
 # ============================================================

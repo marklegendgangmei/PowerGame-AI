@@ -11,13 +11,16 @@ from html.parser import HTMLParser
 
 import trafilatura
 
+from services.searxng_client import (
+    SearXNGError,
+    search as searxng_search,
+)
+
 from config import (
     USER_AGENT,
     MAX_PAGE_SIZE,
     MAX_SEARCH_QUERY_CHARS,
     MAX_WEB_SEARCH_RESULTS,
-    SEARXNG_URL,
-    SEARXNG_TIMEOUT
 )
 
 
@@ -34,23 +37,6 @@ SUPPORTED_CONTENT_TYPES = (
     "application/xhtml+xml",
     "text/plain"
 )
-
-
-# ============================================================
-# SEARXNG EXCEPTION
-# ============================================================
-
-class SearXNGError(RuntimeError):
-    """
-    SearXNG-specific exception that preserves the HTTP status.
-
-    The research layer uses status_code to distinguish
-    HTTP 404 from other provider failures.
-    """
-
-    def __init__(self, message, status_code=None):
-        super().__init__(message)
-        self.status_code = status_code
 
 
 # ============================================================
@@ -567,196 +553,24 @@ def _normalize_search_results(items, max_results):
 
 
 # ============================================================
-# SEARXNG SEARCH URL
+# SEARXNG SEARCH — OFFICIAL HTTP API CLIENT
 # ============================================================
 
-def _build_searxng_search_url(query):
+def search_searxng(query, max_results=None, request_id=None):
+    """Discover pages through SearXNG's documented JSON API.
+
+    Snippets are discovery metadata only. Actual webpage content must be
+    retrieved separately before it can be treated as evidence.
     """
-    Build the SearXNG JSON search endpoint.
-
-    SEARXNG_URL is the configured server base URL.
-    It may also include a path ending in /search.
-    """
-
-    base_url = str(
-        SEARXNG_URL or ""
-    ).strip()
-
-    if not base_url:
-        raise SearXNGError(
-            "SearXNG endpoint is not configured."
-        )
-
-    parsed = urllib.parse.urlsplit(base_url)
-
-    if parsed.scheme.lower() not in ("http", "https"):
-        raise SearXNGError(
-            "SearXNG endpoint must use HTTP or HTTPS."
-        )
-
-    if not parsed.hostname:
-        raise SearXNGError(
-            "SearXNG endpoint has no valid hostname."
-        )
-
-    if parsed.username or parsed.password:
-        raise SearXNGError(
-            "SearXNG endpoint must not contain credentials."
-        )
-
-    try:
-        parsed.port
-    except ValueError as error:
-        raise SearXNGError(
-            "SearXNG endpoint has an invalid port."
-        ) from error
-
-    path = parsed.path.rstrip("/")
-
-    if not path.endswith("/search"):
-        path += "/search"
-
-    endpoint = urllib.parse.urlunsplit((
-        parsed.scheme,
-        parsed.netloc,
-        path,
-        "",
-        ""
-    ))
-
-    parameters = urllib.parse.urlencode({
-        "q": query,
-        "format": "json"
-    })
-
-    return f"{endpoint}?{parameters}"
-
-
-# ============================================================
-# INDEPENDENT INTERNET SEARCH — SEARXNG ONLY
-# ============================================================
-
-def search_searxng(query, max_results=None):
-    """
-    Search the independent web through SearXNG.
-
-    Returns:
-        A list of normalized results with title, url and snippet.
-
-    Returns an empty list when the search succeeds but produces
-    no usable public webpage results.
-
-    Raises SearXNGError when the provider is unavailable,
-    misconfigured, returns an unsuccessful response,
-    or produces invalid data.
-
-    HTTP status codes are preserved for the research layer.
-
-    Search snippets are discovery information only.
-    Actual webpage content must be retrieved before
-    treating it as evidence.
-    """
-
-    query = str(query).strip()[
-        :MAX_SEARCH_QUERY_CHARS
-    ]
-
+    query = str(query or "").strip()[:MAX_SEARCH_QUERY_CHARS]
     if not query:
         return []
-
     result_limit = _search_result_limit(
         max_results or MAX_WEB_SEARCH_RESULTS
     )
-
-    search_url = _build_searxng_search_url(query)
-
-    search_request = urllib.request.Request(
-        search_url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "application/json"
-        }
+    rows = searxng_search(
+        query,
+        max_results=result_limit,
+        request_id=request_id,
     )
-
-    try:
-
-        with urllib.request.urlopen(
-            search_request,
-            timeout=SEARXNG_TIMEOUT
-        ) as response:
-
-            status = getattr(
-                response,
-                "status",
-                200
-            )
-
-            if status != 200:
-                raise SearXNGError(
-                    f"SearXNG returned HTTP {status}.",
-                    status_code=status
-                )
-
-            raw_content = response.read(
-                MAX_SEARXNG_RESPONSE_SIZE + 1
-            )
-
-    except urllib.error.HTTPError as error:
-
-        raise SearXNGError(
-            f"SearXNG request failed: HTTP {error.code} "
-            f"{error.reason}",
-            status_code=error.code
-        ) from error
-
-    except urllib.error.URLError as error:
-
-        raise SearXNGError(
-            f"SearXNG connection failed: {error.reason}"
-        ) from error
-
-    except TimeoutError as error:
-
-        raise SearXNGError(
-            "SearXNG request timed out."
-        ) from error
-
-    except OSError as error:
-
-        raise SearXNGError(
-            f"SearXNG network error: {error}"
-        ) from error
-
-    if len(raw_content) > MAX_SEARXNG_RESPONSE_SIZE:
-        raise SearXNGError(
-            "SearXNG response exceeded the 2 MB limit."
-        )
-
-    try:
-
-        payload = json.loads(
-            raw_content.decode("utf-8")
-        )
-
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-
-        raise SearXNGError(
-            "SearXNG returned invalid JSON."
-        ) from error
-
-    if not isinstance(payload, dict):
-        raise SearXNGError(
-            "SearXNG returned an unexpected response structure."
-        )
-
-    search_results = payload.get("results")
-
-    if not isinstance(search_results, list):
-        raise SearXNGError(
-            "SearXNG response does not contain a valid results list."
-        )
-
-    return _normalize_search_results(
-        search_results,
-        result_limit
-    )
+    return _normalize_search_results(rows, result_limit)

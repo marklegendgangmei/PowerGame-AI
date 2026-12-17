@@ -1,0 +1,11 @@
+# POWERGAME AI SearXNG settings overlay.
+# Merge into the file mounted at /etc/searxng/settings.yml.
+# Current official Compose layout: searxng/core-config/settings.yml.
+# Retain your existing secret_key, Valkey, limiter and engine settings.
+
+use_default_settings: true
+
+search:
+  formats:
+    - html
+    - json

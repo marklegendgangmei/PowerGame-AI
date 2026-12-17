@@ -983,7 +983,11 @@ def research_url(url, question, request_id=None):
 def research_independent_web(question, request_id=None):
     try:
         # Search first; model availability is a separate examination dependency.
-        candidates = search_searxng(question, max_results=MAX_DOCUMENTS)
+        candidates = search_searxng(
+            question,
+            max_results=MAX_DOCUMENTS,
+            request_id=request_id,
+        )
         model = _select_research_model()
     except SearXNGError as error:
         return _result(
